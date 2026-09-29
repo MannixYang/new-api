@@ -309,44 +309,5 @@ func VerifyEmailLogin(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	continuePasswordLogin(user, payload.AuthVersion, c)
-}
-
-func continuePasswordLogin(user *model.User, expectedAuthVersion int64, c *gin.Context) {
-	twoFAEnabled, err := model.IsTwoFAEnabled(user.Id)
-	if err != nil {
-		common.SysLog(fmt.Sprintf("Login failed to load 2FA status for user %d: %v", user.Id, err))
-		common.ApiErrorI18n(c, i18n.MsgDatabaseError)
-		return
-	}
-	if !twoFAEnabled {
-		setupLoginAtAuthVersion(user, expectedAuthVersion, c)
-		return
-	}
-
-	expiresAt := time.Now().Add(5 * time.Minute)
-	payload, err := common.Marshal(twoFALoginFlowPayload{AuthVersion: expectedAuthVersion})
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	flowToken, _, err := model.CreateAuthFlow(model.AuthFlowCreate{
-		Purpose:   model.AuthFlowPurposeTwoFALogin,
-		UserId:    user.Id,
-		Payload:   string(payload),
-		ExpiresAt: expiresAt,
-	})
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{
-		"message": i18n.T(c, i18n.MsgUserRequire2FA),
-		"success": true,
-		"data": gin.H{
-			"require_2fa": true,
-			"flow_token":  flowToken,
-			"expires_at":  expiresAt.Unix(),
-		},
-	})
+	setupLogin(user, nil, c)
 }
