@@ -52,7 +52,7 @@ func TestTurnstileCheckRejectsMissingToken(t *testing.T) {
 	router.ServeHTTP(response, request)
 
 	assert.Equal(t, http.StatusOK, response.Code)
-	assert.Contains(t, response.Body.String(), "Turnstile token 为空")
+	assert.Contains(t, response.Body.String(), "Turnstile token is empty")
 	assert.False(t, called)
 }
 
@@ -106,5 +106,5 @@ func TestTurnstileCheckRejectsUnsuccessfulVerification(t *testing.T) {
 	router.ServeHTTP(response, request)
 
 	assert.Equal(t, http.StatusOK, response.Code)
-	assert.Contains(t, response.Body.String(), turnstileFailureMessage)
+	assert.Contains(t, response.Body.String(), "Turnstile verification failed, please refresh and try again!")
 }

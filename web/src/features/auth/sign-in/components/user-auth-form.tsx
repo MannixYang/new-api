@@ -102,7 +102,6 @@ export function UserAuthForm({
   const [loginEmailCode, setLoginEmailCode] = useState('')
   const [isLoginEmailSending, setIsLoginEmailSending] = useState(false)
   const [isLoginEmailVerifying, setIsLoginEmailVerifying] = useState(false)
-  const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0)
   const legalConsentErrorMessage = t('Please agree to the legal terms first')
   const loginFailedMessage = t('Login failed')
 
@@ -120,10 +119,9 @@ export function UserAuthForm({
       false) === true
   const {
     isTurnstileEnabled,
-    turnstileSiteKey,
-    turnstileToken,
-    setTurnstileToken,
-    validateTurnstile,
+    turnstileWidgetKey,
+    turnstileProps,
+    consumeTurnstileToken,
   } = useTurnstile()
   const { handleLoginResult } = useAuthRedirect()
   const emailLoginCountdown = useCountdown({
@@ -191,13 +189,8 @@ export function UserAuthForm({
       return
     }
 
-    if (!validateTurnstile()) return
-
-    const submittedTurnstileToken = turnstileToken
-    if (isTurnstileEnabled) {
-      setTurnstileToken('')
-      setTurnstileWidgetKey((current) => current + 1)
-    }
+    const submittedTurnstileToken = consumeTurnstileToken()
+    if (submittedTurnstileToken === null) return
 
     setIsLoading(true)
     try {
@@ -530,7 +523,7 @@ export function UserAuthForm({
             <Button
               type='submit'
               className='mt-2 w-full justify-center gap-2'
-              disabled={isLoading || (requiresLegalConsent && !agreedToLegal)}
+              disabled={isLoading}
             >
               {isLoading ? <Loader2 className='animate-spin' /> : <LogIn />}
               {t('Sign in')}
@@ -539,12 +532,7 @@ export function UserAuthForm({
             {/* Turnstile */}
             {isTurnstileEnabled && (
               <div className='mt-2'>
-                <Turnstile
-                  key={turnstileWidgetKey}
-                  siteKey={turnstileSiteKey}
-                  onVerify={setTurnstileToken}
-                  onExpire={() => setTurnstileToken('')}
-                />
+                <Turnstile key={turnstileWidgetKey} {...turnstileProps} />
               </div>
             )}
           </>
