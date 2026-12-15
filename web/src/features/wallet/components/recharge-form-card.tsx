@@ -17,14 +17,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Gift, ExternalLink, Loader2, Receipt, WalletCards } from 'lucide-react'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Input } from '@/components/ui/input'
+import {
+  InputGroup,
+  InputGroupInput,
+  InputGroupText,
+} from '@/components/ui/input-group'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TitledCard } from '@/components/ui/titled-card'
@@ -59,7 +64,9 @@ interface RechargeFormCardProps {
   selectedPreset: number | null
   onSelectPreset: (preset: PresetAmount) => void
   topupAmount: number
+  customAmount: number
   onTopupAmountChange: (amount: number) => void
+  onCustomAmountChange: (amount: number) => void
   paymentAmount: number
   calculating: boolean
   onPaymentMethodSelect: (method: PaymentMethod) => void
@@ -71,7 +78,6 @@ interface RechargeFormCardProps {
   topupLink?: string
   loading?: boolean
   priceRatio?: number
-  usdExchangeRate?: number
   onOpenBilling?: () => void
   creemProducts?: CreemProduct[]
   enableCreemTopup?: boolean
@@ -83,86 +89,15 @@ interface RechargeFormCardProps {
   enableWaffoPancakeTopup?: boolean
 }
 
-const ONLINE_TOPUP_TEMPORARILY_HIDDEN = true
-
-interface TrialOperationCardProps {
-  onOpenBilling?: () => void
-}
-
-function TrialOperationCard(props: TrialOperationCardProps) {
-  const { t } = useTranslation()
-
-  return (
-    <TitledCard
-      title={t('Add Funds')}
-      description={t('Trial operation and offline top-up information')}
-      icon={<WalletCards className='h-4 w-4' />}
-      iconTone='success'
-      disableHoverEffect
-      action={
-        props.onOpenBilling ? (
-          <Button
-            variant='outline'
-            size='sm'
-            onClick={props.onOpenBilling}
-            className='w-full gap-2 sm:w-auto'
-          >
-            <Receipt className='h-4 w-4' />
-            {t('Order History')}
-          </Button>
-        ) : null
-      }
-    >
-      <Alert>
-        <AlertTitle>{t('Trial operation')}</AlertTitle>
-        <AlertDescription className='flex flex-col gap-4'>
-          <p>
-            {t(
-              'Online payment is temporarily unavailable during the trial operation.'
-            )}
-          </p>
-
-          <dl className='grid gap-3 sm:grid-cols-2'>
-            <div className='bg-muted/50 flex flex-col gap-1 rounded-lg p-3'>
-              <dt className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
-                {t('WeChat contact')}
-              </dt>
-              <dd className='text-foreground font-semibold select-all'>
-                Mannix_yang_
-              </dd>
-            </div>
-            <div className='bg-muted/50 flex flex-col gap-1 rounded-lg p-3'>
-              <dt className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
-                {t('Trial price')}
-              </dt>
-              <dd className='text-foreground font-semibold'>
-                {t('¥10 for US$30 in credit')}
-              </dd>
-            </div>
-          </dl>
-
-          <div className='text-muted-foreground flex flex-col gap-1 text-sm'>
-            <p>{t('Offline top-ups and after-sales support are available.')}</p>
-            <p>{t('Prices for larger amounts are negotiable.')}</p>
-            <p>
-              {t(
-                'Private relay deployment is also available with remote setup.'
-              )}
-            </p>
-          </div>
-        </AlertDescription>
-      </Alert>
-    </TitledCard>
-  )
-}
-
 export function RechargeFormCard({
   topupInfo,
   presetAmounts,
   selectedPreset,
   onSelectPreset,
   topupAmount,
+  customAmount,
   onTopupAmountChange,
+  onCustomAmountChange,
   paymentAmount,
   calculating,
   onPaymentMethodSelect,
@@ -174,7 +109,6 @@ export function RechargeFormCard({
   topupLink,
   loading,
   priceRatio = 1,
-  usdExchangeRate = 1,
   onOpenBilling,
   creemProducts,
   enableCreemTopup,
@@ -186,23 +120,22 @@ export function RechargeFormCard({
   enableWaffoPancakeTopup,
 }: RechargeFormCardProps) {
   const { t } = useTranslation()
-  const [localAmount, setLocalAmount] = useState(topupAmount.toString())
+  const [localAmount, setLocalAmount] = useState(customAmount.toString())
 
-  useEffect(() => {
-    // Empty string must survive, otherwise the field can never be cleared
-    setLocalAmount((prev) =>
-      prev === '' && topupAmount === 0 ? prev : topupAmount.toString()
+  const [previousCustomAmount, setPreviousCustomAmount] = useState(customAmount)
+  if (previousCustomAmount !== customAmount) {
+    setPreviousCustomAmount(customAmount)
+    // Keep an empty input clear when its numeric value is zero.
+    setLocalAmount((previous) =>
+      previous === '' && customAmount === 0 ? previous : customAmount.toString()
     )
-  }, [topupAmount])
-
-  if (ONLINE_TOPUP_TEMPORARILY_HIDDEN) {
-    return <TrialOperationCard onOpenBilling={onOpenBilling} />
   }
 
   const handleAmountChange = (value: string) => {
     setLocalAmount(value)
     const numValue = Number.parseInt(value) || 0
     if (numValue >= 0) {
+      onCustomAmountChange(numValue)
       onTopupAmountChange(numValue)
     }
   }
@@ -301,7 +234,7 @@ export function RechargeFormCard({
               {presetAmounts.length > 0 && (
                 <div className='space-y-2.5 sm:space-y-3'>
                   <Label className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
-                    {t('Amount')}
+                    {t('Token Amount')}
                   </Label>
                   <div className='grid grid-cols-2 gap-1.5 sm:gap-3 md:grid-cols-4'>
                     {presetAmounts.map((preset) => {
@@ -317,8 +250,7 @@ export function RechargeFormCard({
                       } = calculatePresetPricing(
                         preset.value,
                         priceRatio,
-                        discount,
-                        usdExchangeRate
+                        discount
                       )
                       return (
                         <Button
@@ -334,7 +266,7 @@ export function RechargeFormCard({
                         >
                           <div className='flex w-full items-center justify-between'>
                             <div className='text-base font-semibold sm:text-lg'>
-                              {formatNumber(displayValue)}
+                              ${formatNumber(displayValue)}
                             </div>
                             {hasDiscount && (
                               <div className='text-xs font-medium text-green-600'>
@@ -348,8 +280,8 @@ export function RechargeFormCard({
                                 t={t}
                                 i18nKey='Pay {{amount}} <savings>• Save {{saved}}</savings>'
                                 values={{
-                                  amount: formatCurrency(actualPrice),
-                                  saved: formatCurrency(savedAmount),
+                                  amount: `${formatCurrency(actualPrice)} ${t('RMB')}`,
+                                  saved: `${formatCurrency(savedAmount)} ${t('RMB')}`,
                                 }}
                                 components={{
                                   savings: <span className='text-green-600' />,
@@ -357,7 +289,7 @@ export function RechargeFormCard({
                               />
                             ) : (
                               t('Pay {{amount}}', {
-                                amount: formatCurrency(actualPrice),
+                                amount: `${formatCurrency(actualPrice)} ${t('RMB')}`,
                               })
                             )}
                           </div>
@@ -373,18 +305,23 @@ export function RechargeFormCard({
                   htmlFor='topup-amount'
                   className='text-muted-foreground text-xs font-medium tracking-wider uppercase'
                 >
-                  {t('Custom Amount')}
+                  {t('Purchase Token Amount')}
                 </Label>
                 <div className='grid grid-cols-[minmax(0,1fr)_minmax(110px,0.55fr)] gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center'>
-                  <Input
-                    id='topup-amount'
-                    type='number'
-                    value={localAmount}
-                    onChange={(e) => handleAmountChange(e.target.value)}
-                    min={minTopup}
-                    placeholder={t('Minimum {{amount}}', { amount: minTopup })}
-                    className='h-9 text-base sm:h-10 sm:text-lg'
-                  />
+                  <InputGroup className='h-9 sm:h-10'>
+                    <InputGroupText>$</InputGroupText>
+                    <InputGroupInput
+                      id='topup-amount'
+                      type='number'
+                      value={localAmount}
+                      onChange={(e) => handleAmountChange(e.target.value)}
+                      min={minTopup}
+                      placeholder={t('Minimum {{amount}}', {
+                        amount: minTopup,
+                      })}
+                      className='h-full text-base sm:text-lg'
+                    />
+                  </InputGroup>
                   <div className='bg-muted/30 flex min-h-9 items-center justify-between gap-2 rounded-md border px-3 lg:min-w-52'>
                     <span className='text-muted-foreground truncate text-xs'>
                       {t('Amount to pay:')}
@@ -393,7 +330,7 @@ export function RechargeFormCard({
                       <Skeleton className='h-5 w-16' />
                     ) : (
                       <span className='text-sm font-semibold'>
-                        {formatCurrency(paymentAmount)}
+                        {formatCurrency(paymentAmount)} {t('RMB')}
                       </span>
                     )}
                   </div>

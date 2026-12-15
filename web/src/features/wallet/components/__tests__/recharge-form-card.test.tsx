@@ -16,34 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import assert from 'node:assert/strict'
-import { after, describe, test } from 'node:test'
-
-import { Window } from 'happy-dom'
-
-const domWindow = new Window()
-const domGlobals = [
-  'window',
-  'document',
-  'navigator',
-  'HTMLElement',
-  'SVGElement',
-  'Node',
-  'Element',
-  'Event',
-  'CustomEvent',
-  'MutationObserver',
-  'requestAnimationFrame',
-  'cancelAnimationFrame',
-  'getComputedStyle',
-] as const
-
-for (const key of domGlobals) {
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    value: domWindow[key],
-  })
-}
+import { describe, expect, test } from 'vitest'
 
 const { act } = await import('react')
 const { createRoot } = await import('react-dom/client')
@@ -58,19 +31,6 @@ await i18n.use(initReactI18next).init({
     zh: {
       translation: {
         'Add Funds': '添加资金',
-        'Offline top-ups and after-sales support are available.':
-          '提供线下充值及售后支持。',
-        'Online payment is temporarily unavailable during the trial operation.':
-          '试运行期间暂不开放在线支付。',
-        'Prices for larger amounts are negotiable.': '高额度价格可议。',
-        'Private relay deployment is also available with remote setup.':
-          '也承接线下中转站搭建，支持远程部署。',
-        'Trial operation': '试运行',
-        'Trial operation and offline top-up information':
-          '试运行与线下充值信息',
-        'Trial price': '试运行价格',
-        'WeChat contact': '微信联系',
-        '¥10 for US$30 in credit': '10 元可充值 30 美元额度',
       },
     },
   },
@@ -82,11 +42,7 @@ const reactTestGlobals = globalThis as typeof globalThis & {
 reactTestGlobals.IS_REACT_ACT_ENVIRONMENT = true
 
 describe('wallet add funds card', () => {
-  after(() => {
-    domWindow.close()
-  })
-
-  test('shows trial contact details and hides configured online payment controls', async () => {
+  test('shows token amounts and RMB prices from configured payment data', async () => {
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
@@ -101,15 +57,20 @@ describe('wallet add funds card', () => {
               pay_methods: [{ name: 'Alipay', type: 'alipay' }],
               min_topup: 1,
               stripe_min_topup: 1,
-              amount_options: [10, 30],
-              discount: {},
+              amount_options: [30, 100],
+              discount: { 30: 0.8, 100: 0.72 },
               enable_redemption: true,
             }}
-            presetAmounts={[{ value: 10 }]}
+            presetAmounts={[
+              { value: 30, discount: 0.8 },
+              { value: 100, discount: 0.72 },
+            ]}
             selectedPreset={null}
             onSelectPreset={() => {}}
-            topupAmount={10}
+            topupAmount={30}
+            customAmount={20}
             onTopupAmountChange={() => {}}
+            onCustomAmountChange={() => {}}
             paymentAmount={10}
             calculating={false}
             onPaymentMethodSelect={() => {}}
@@ -118,20 +79,89 @@ describe('wallet add funds card', () => {
             onRedemptionCodeChange={() => {}}
             onRedeem={() => {}}
             redeeming={false}
-            loading
+            loading={false}
+            priceRatio={0.5}
           />
         </I18nextProvider>
       )
     })
 
     const text = container.textContent ?? ''
-    assert.equal(text.includes('试运行期间暂不开放在线支付。'), true)
-    assert.equal(text.includes('Mannix_yang_'), true)
-    assert.equal(text.includes('10 元可充值 30 美元额度'), true)
-    assert.equal(text.includes('高额度价格可议。'), true)
-    assert.equal(text.includes('也承接线下中转站搭建，支持远程部署。'), true)
-    assert.equal(text.includes('Alipay'), false)
-    assert.equal(container.querySelector('input'), null)
+    expect(text).toContain('Alipay')
+    expect(text).toContain('$30')
+    expect(text).toContain('Pay 12 RMB')
+    expect(text).toContain('$100')
+    expect(text).toContain('Pay 36 RMB')
+    expect(text).toContain('Amount to pay:10 RMB')
+    expect(container.querySelector('input')?.getAttribute('value')).toBe('20')
+
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  test('keeps custom token amount when a preset is selected', async () => {
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    let selectedValue = 0
+    let customInputChanged = false
+
+    await act(async () => {
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <RechargeFormCard
+            topupInfo={{
+              enable_online_topup: true,
+              enable_stripe_topup: false,
+              pay_methods: [{ name: 'Alipay', type: 'alipay' }],
+              min_topup: 1,
+              stripe_min_topup: 1,
+              amount_options: [30, 100],
+              discount: { 30: 0.8, 100: 0.72 },
+              enable_redemption: true,
+            }}
+            presetAmounts={[
+              { value: 30, discount: 0.8 },
+              { value: 100, discount: 0.72 },
+            ]}
+            selectedPreset={null}
+            onSelectPreset={(preset) => {
+              selectedValue = preset.value
+            }}
+            topupAmount={20}
+            customAmount={20}
+            onTopupAmountChange={() => {
+              customInputChanged = true
+            }}
+            onCustomAmountChange={() => {}}
+            paymentAmount={10}
+            calculating={false}
+            onPaymentMethodSelect={() => {}}
+            paymentLoading={null}
+            redemptionCode=''
+            onRedemptionCodeChange={() => {}}
+            onRedeem={() => {}}
+            redeeming={false}
+            loading={false}
+            priceRatio={0.5}
+          />
+        </I18nextProvider>
+      )
+    })
+
+    const presetButton = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent?.includes('$100')
+    )
+    expect(presetButton).toBeDefined()
+
+    await act(async () => {
+      presetButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    expect(selectedValue).toBe(100)
+    expect(customInputChanged).toBe(false)
+    expect(container.querySelector('input')?.getAttribute('value')).toBe('20')
+    expect(container.textContent).toContain('Amount to pay:10 RMB')
 
     await act(async () => root.unmount())
     container.remove()

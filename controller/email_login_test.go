@@ -50,6 +50,7 @@ func setupEmailLoginTest(t *testing.T) *gorm.DB {
 		&model.AuthFlow{},
 		&model.TwoFA{},
 		&model.UserSession{},
+		&model.PasskeyCredential{},
 		&model.Log{},
 	))
 	model.DB = db
@@ -162,4 +163,55 @@ func TestEmailLoginVerificationBindsFirstEmailAndRejectsReplay(t *testing.T) {
 	}
 	require.NoError(t, common.Unmarshal(replayResponse.Body.Bytes(), &replayPayload))
 	assert.False(t, replayPayload.Success)
+}
+
+func TestEmailLoginVerificationRejectsInvalidChallengesWithoutCreatingSession(t *testing.T) {
+	for _, name := range []string{"wrong_code", "expired", "revoked_credentials", "disabled_user", "unsent_code"} {
+		t.Run(name, func(t *testing.T) {
+			db := setupEmailLoginTest(t)
+			user := &model.User{Username: "invalid-challenge-user", Password: "unused", Role: common.RoleCommonUser,
+				Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1}
+			require.NoError(t, db.Create(user).Error)
+			payload := emailLoginFlowPayload{AuthVersion: 1, Email: "login@example.com",
+				CodeHash: emailLoginVerificationCodeHash("login@example.com", "correct-code")}
+			if name == "unsent_code" {
+				payload.CodeHash = ""
+			}
+			encoded, err := common.Marshal(payload)
+			require.NoError(t, err)
+			token, _, err := model.CreateAuthFlow(model.AuthFlowCreate{Purpose: model.AuthFlowPurposeEmailLogin,
+				UserId: user.Id, Payload: string(encoded), ExpiresAt: time.Now().Add(time.Minute)})
+			require.NoError(t, err)
+			code := "correct-code"
+			switch name {
+			case "wrong_code":
+				code = "incorrect-code"
+			case "expired":
+				require.NoError(t, db.Model(&model.AuthFlow{}).Where("user_id = ?", user.Id).Update("expires_at", time.Now().Add(-time.Minute)).Error)
+			case "revoked_credentials":
+				require.NoError(t, db.Model(user).Update("auth_version", 2).Error)
+			case "disabled_user":
+				require.NoError(t, db.Model(user).Update("status", common.UserStatusDisabled).Error)
+			}
+			body, err := common.Marshal(emailLoginVerifyRequest{FlowToken: token, Code: code})
+			require.NoError(t, err)
+			router := gin.New()
+			router.POST("/verify", VerifyEmailLogin)
+			request := httptest.NewRequest(http.MethodPost, "/verify", strings.NewReader(string(body)))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			var result struct {
+				Success bool `json:"success"`
+			}
+			require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
+			assert.False(t, result.Success)
+			var sessions int64
+			require.NoError(t, db.Model(&model.UserSession{}).Count(&sessions).Error)
+			assert.Zero(t, sessions)
+			var saved model.User
+			require.NoError(t, db.First(&saved, user.Id).Error)
+			assert.Empty(t, saved.Email)
+		})
+	}
 }

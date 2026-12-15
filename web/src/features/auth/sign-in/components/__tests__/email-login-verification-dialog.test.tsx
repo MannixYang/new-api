@@ -17,40 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import assert from 'node:assert/strict'
-import { after, describe, test } from 'node:test'
 
-import { Window } from 'happy-dom'
+import { beforeEach, describe, test, vi } from 'vitest'
 
-const domWindow = new Window()
-const domGlobals = [
-  'window',
-  'document',
-  'navigator',
-  'HTMLElement',
-  'HTMLButtonElement',
-  'HTMLInputElement',
-  'SVGElement',
-  'Node',
-  'Element',
-  'Event',
-  'KeyboardEvent',
-  'PointerEvent',
-  'MouseEvent',
-  'FocusEvent',
-  'CustomEvent',
-  'MutationObserver',
-  'ResizeObserver',
-  'requestAnimationFrame',
-  'cancelAnimationFrame',
-  'getComputedStyle',
-] as const
-
-for (const key of domGlobals) {
-  Object.defineProperty(globalThis, key, {
+beforeEach(() => {
+  Object.defineProperty(document, 'elementFromPoint', {
     configurable: true,
-    value: domWindow[key],
+    value: vi.fn(() => null),
   })
-}
+})
 
 const { act } = await import('react')
 const { createRoot } = await import('react-dom/client')
@@ -89,10 +64,6 @@ const reactTestGlobals = globalThis as typeof globalThis & {
 reactTestGlobals.IS_REACT_ACT_ENVIRONMENT = true
 
 describe('email login verification dialog', () => {
-  after(() => {
-    domWindow.close()
-  })
-
   test('requires an email address when an existing account has none', async () => {
     const container = document.createElement('div')
     document.body.append(container)

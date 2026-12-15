@@ -147,13 +147,12 @@ export function UserAuthForm({
   const hasAlternativeLogin =
     passkeyLoginEnabled || hasWeChatLogin || hasOAuthLogin
 
-  useEffect(() => {
-    if (requiresLegalConsent) {
-      setAgreedToLegal(false)
-    } else {
-      setAgreedToLegal(true)
-    }
-  }, [requiresLegalConsent])
+  const [previousLegalRequirement, setPreviousLegalRequirement] =
+    useState(requiresLegalConsent)
+  if (previousLegalRequirement !== requiresLegalConsent) {
+    setPreviousLegalRequirement(requiresLegalConsent)
+    setAgreedToLegal(false)
+  }
 
   useEffect(() => {
     detectPasskeySupport()
@@ -261,7 +260,9 @@ export function UserAuthForm({
         email: challenge.emailRequired ? loginEmail.trim() : undefined,
       })
       if (!res.success || !res.data?.flow_token) {
-        handleServerError(createServerError(res, t('Failed to send verification email')))
+        handleServerError(
+          createServerError(res, t('Failed to send verification email'))
+        )
         return
       }
       setEmailLoginChallenge({
@@ -540,7 +541,7 @@ export function UserAuthForm({
 
         <LegalConsent
           status={status}
-          checked={agreedToLegal}
+          checked={!requiresLegalConsent || agreedToLegal}
           onCheckedChange={setAgreedToLegal}
           className='mt-1'
         />

@@ -16,7 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { act, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { createInstance } from 'i18next'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -27,6 +28,7 @@ import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 
 import { RechargeFormCard } from '../components/recharge-form-card'
+import { Wallet } from '../index'
 
 const i18n = createInstance()
 
@@ -94,6 +96,8 @@ it.each([
           presetAmounts={[{ value: 100, discount: 0.8 }, { value: 20 }]}
           selectedPreset={null}
           topupAmount={1}
+          customAmount={1}
+          onCustomAmountChange={vi.fn()}
           paymentAmount={priceRatio}
           priceRatio={priceRatio}
           calculating={false}
@@ -108,20 +112,89 @@ it.each([
         />
       </I18nextProvider>
     )
-    expect(screen.getByRole('button', { name: /^100 / })).toHaveTextContent(
-      `优惠 20%支付 ${paid} • 节省 ${saved}`
+    expect(screen.getByRole('button', { name: /^\$100 / })).toHaveTextContent(
+      `优惠 20%支付 ${paid} RMB • 节省 ${saved} RMB`
     )
-    expect(screen.getByRole('button', { name: /^20 / })).toHaveTextContent(
-      `支付 ${full}`
+    expect(screen.getByRole('button', { name: /^\$20 / })).toHaveTextContent(
+      `支付 ${full} RMB`
     )
     expect(screen.getByPlaceholderText('最低 1')).toBeVisible()
     await act(() => i18n.changeLanguage('en'))
-    expect(screen.getByRole('button', { name: /^100 / })).toHaveTextContent(
-      `20% OFFPay ${paid} • Save ${saved}`
+    expect(screen.getByRole('button', { name: /^\$100 / })).toHaveTextContent(
+      `20% OFFPay ${paid} RMB • Save ${saved} RMB`
     )
-    expect(screen.getByRole('button', { name: /^20 / })).toHaveTextContent(
-      `Pay ${full}`
+    expect(screen.getByRole('button', { name: /^\$20 / })).toHaveTextContent(
+      `Pay ${full} RMB`
     )
     expect(screen.getByPlaceholderText('Minimum 1')).toBeVisible()
   }
 )
+
+it('keeps the custom amount and its price when paying for a selected preset', async () => {
+  await i18n.changeLanguage('en')
+  localStorage.clear()
+  const responses: Record<string, unknown> = {
+    '/api/status': { price: 0.5 },
+    '/api/user/self': { quota: 0, used_quota: 0, aff_quota: 0, aff_history: 0 },
+    '/api/user/aff': 'test-affiliate',
+    '/api/subscription/plans': [],
+    '/api/subscription/self': { subscriptions: [] },
+    '/api/user/topup/info': {
+      enable_online_topup: true,
+      enable_stripe_topup: false,
+      pay_methods: [{ name: 'Alipay', type: 'alipay' }],
+      min_topup: 1,
+      stripe_min_topup: 1,
+      amount_options: [30, 100],
+      discount: { 30: 0.8, 100: 0.72 },
+    },
+  }
+  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (!(url in responses)) throw new Error(`Unexpected GET ${url}`)
+    return { data: { success: true, data: responses[url] } }
+  })
+  const post = vi.spyOn(api, 'post').mockImplementation(async (url, body) => {
+    if (url === '/api/user/amount') {
+      const prices: Record<number, string> = { 1: '0.5', 20: '10', 100: '36' }
+      return {
+        data: {
+          success: true,
+          data: prices[(body as { amount: number }).amount],
+        },
+      }
+    }
+    if (url === '/api/user/pay') return { data: { success: true } }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  })
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <I18nextProvider i18n={i18n}>
+        <Wallet />
+      </I18nextProvider>
+    </QueryClientProvider>
+  )
+  const input = await screen.findByPlaceholderText('Minimum 1')
+  fireEvent.change(input, { target: { value: '20' } })
+  await screen.findByText('10 RMB')
+  fireEvent.click(screen.getByRole('button', { name: /^\$100 / }))
+  expect(input).toHaveValue(20)
+  expect(screen.getByText('10 RMB')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Alipay' }))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(within(dialog).getByText('$100')).toBeVisible()
+  expect(within(dialog).getByText('36 RMB')).toBeVisible()
+  fireEvent.click(
+    within(dialog).getByRole('button', { name: 'Confirm Payment' })
+  )
+  expect(post).toHaveBeenCalledWith(
+    '/api/user/pay',
+    { amount: 100, payment_method: 'alipay' },
+    expect.anything()
+  )
+  view.unmount()
+  queryClient.clear()
+  localStorage.clear()
+})
